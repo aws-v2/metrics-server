@@ -56,6 +56,17 @@ func main() {
 
 	_ = messaging.BuildSubject(cfg.AppProfile, messaging.ServiceName, messaging.Version, "metric", "ingested")
 
+	usageConsumer, err := messaging.NewUsageConsumer(natsClient)
+	if err != nil {
+		logger.Error("failed to initialize JetStream", "error", err)
+		os.Exit(1)
+	}
+	if err := messaging.RegisterUsageConsumers(usageConsumer, cfg.NATS.NatsPrefix); err != nil {
+		logger.Error("failed to register usage consumers", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("billing usage consumers registered")
+
 	// ── 3. Initialize PostgreSQL ─────────────────────────────────────────────
 	logger.Info("initializing PostgreSQL repository")
 	if err := config.CheckReachability(cfg.DB.Host, cfg.DB.Port, "PostgreSQL", cfg.AppProfile); err != nil {
@@ -80,7 +91,7 @@ func main() {
 	// ── 4. Initialize Layers ─────────────────────────────────────────────────
 	repo := repository.NewPostgresRepository(db)
 
-	auth := middleware.NewAuthMiddleware( cfg.Server.InstanceTokenSecret)
+	auth := middleware.NewAuthMiddleware(cfg.Server.InstanceTokenSecret)
 
 	healthService := application.NewHealthService(logger, repo)
 	healthHandler := handler.NewHealthHandler(logger, healthService)
@@ -107,10 +118,10 @@ func main() {
 	docsHandler := handler.NewDocsHandler(docsService)
 
 	// ── 5. Initialize Billing ────────────────────────────────────────────────
-	billingService := application.NewBillingService(logger, repo)
-	billingNATSHandler := handler.NewBillingNATSHandler(logger, natsClient.Conn, billingService, cfg.NATS.NatsPrefix)
+	billingNATSHandler := handler.NewBillingNATSHandler(logger, natsClient.Conn, cfg.NATS.NatsPrefix)
 	if err := billingNATSHandler.Start(); err != nil {
 		logger.Error("failed to start billing NATS handler", "error", err)
+		os.Exit(1)
 	}
 
 	// ── 6. Initialize Scaling ────────────────────────────────────────────────
@@ -128,8 +139,6 @@ func main() {
 	sagemakerScaler.Start()
 	gameliftScaler.Start()
 	logger.Info("all scaling background workers started")
-
-	
 
 	// ── 7. Register with Eureka ──────────────────────────────────────────────
 	for i := 1; i <= 3; i++ {

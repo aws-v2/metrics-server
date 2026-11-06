@@ -44,6 +44,23 @@ The server starts on **port 8085** by default.
 | `NATS_URL` | `nats://auth-server:auth-secret@localhost:4222` | NATS server URL |
 | `HTTP_PORT` | `8085` | HTTP server port |
 
+## NATS JetStream
+
+`NATS_PREFIX` defaults to `dev.v1`.
+
+The service subscribes to these usage subjects and logs each received payload:
+
+- `<NATS_PREFIX>.s3.metrics.usage`
+- `<NATS_PREFIX>.ec2.metrics.usage`
+- `<NATS_PREFIX>.rds.metrics.usage`
+- `<NATS_PREFIX>.lambda.metrics.usage`
+- `<NATS_PREFIX>.sagemaker.metrics.usage`
+
+The dashboard can request temporary dummy billing data on
+`<NATS_PREFIX>.billing.request`; the service responds to the request's NATS
+reply subject. Configure JetStream streams to include these subjects before
+starting the service.
+
 ## Endpoints
 
 | Method | Path | Description |

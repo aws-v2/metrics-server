@@ -1,89 +1,101 @@
 package handler
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
-
-	// "strings"
-	"time"
-
-	"metrics-gateway/application"
 
 	"github.com/nats-io/nats.go"
 )
 
 // BillingNATSHandler listens to NATS and responds to billing aggregation requests.
 type BillingNATSHandler struct {
-	logger  *slog.Logger
-	nc      *nats.Conn
-	svc     application.BillingService
+	logger *slog.Logger
+	nc     *nats.Conn
 	prefix string
 }
 
 // NewBillingNATSHandler creates a new handler.
-func NewBillingNATSHandler(logger *slog.Logger, nc *nats.Conn, svc application.BillingService, prefix string) *BillingNATSHandler {
+func NewBillingNATSHandler(logger *slog.Logger, nc *nats.Conn, prefix string) *BillingNATSHandler {
 	return &BillingNATSHandler{
-		logger:  logger,
-		nc:      nc,
-		svc:     svc,
+		logger: logger,
+		nc:     nc,
 		prefix: prefix,
 	}
 }
 
-// Start subscribes to the billing subject.
+// Start subscribes to the JetStream billing request subject.
 func (h *BillingNATSHandler) Start() error {
-	
-	subject := h.prefix+".metrics.raw.logs"
-	_, err := h.nc.Subscribe(subject, h.handleBillingRequest)
+
+	js, err := h.nc.JetStream()
 	if err != nil {
 		return err
 	}
-	h.logger.Info("subscribed to NATS billing requests", "subject", subject)
+
+	subject := h.prefix + ".billing.request"
+	_, err = js.QueueSubscribe(
+		subject,
+		"metrics-billing",
+		h.handleBillingRequest,
+		nats.Durable("metrics-billing-request"),
+		nats.ManualAck(),
+		nats.AckExplicit(),
+	)
+	if err != nil {
+		return err
+	}
+	h.logger.Info("subscribed to JetStream billing requests", "subject", subject)
 	return nil
 }
 
-// handleBillingRequest routes the request based on the resource prefix string
-// (e.g. i-xxx = ec2, f-xxx = lambda, etc.) or a specified type if provided.
-// For simplicity, we assume the Request contains the ResourceID and time bounds.
 func (h *BillingNATSHandler) handleBillingRequest(msg *nats.Msg) {
-	fmt.Println("Recieved metrics from a* service")
+	h.logger.Info("received billing request", "subject", msg.Subject, "payload", string(msg.Data))
 	if msg.Reply == "" {
 		h.logger.Warn("billing request received without reply subject")
+		if err := msg.Ack(); err != nil {
+			h.logger.Error("failed to acknowledge billing request", "error", err)
+		}
 		return
 	}
 
-	var req application.BillingUsageRequest
-	if err := json.Unmarshal(msg.Data, &req); err != nil {
-		h.logger.Error("failed to decode billing request", "error", err)
-		h.replyError(msg.Reply, "invalid JSON payload")
-		return
+	response := struct {
+		Period   string  `json:"period"`
+		Currency string  `json:"currency"`
+		Total    float64 `json:"total"`
+		Services []struct {
+			Name  string  `json:"name"`
+			Total float64 `json:"total"`
+		} `json:"services"`
+	}{
+		Period:   "current-month",
+		Currency: "USD",
+		Total:    42.50,
+		Services: []struct {
+			Name  string  `json:"name"`
+			Total float64 `json:"total"`
+		}{
+			{Name: "ec2", Total: 24.00},
+			{Name: "s3", Total: 8.50},
+			{Name: "rds", Total: 10.00},
+		},
 	}
 
-	if req.ResourceID == "" || req.StartTime.IsZero() || req.EndTime.IsZero() {
-		h.replyError(msg.Reply, "missing resource_id, start_time, or end_time")
-		return
-	}
-
-	_, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	var respPayload []byte
-	var err error
-
-
+	payload, err := json.Marshal(response)
 	if err != nil {
-		h.logger.Error("failed to calculate billing usage", "resource", req.ResourceID, "error", err)
-		h.replyError(msg.Reply, "internal server error calculating usage")
+		h.logger.Error("failed to encode dummy billing response", "error", err)
+		if nackErr := msg.Nak(); nackErr != nil {
+			h.logger.Error("failed to negatively acknowledge billing request", "error", nackErr)
+		}
 		return
 	}
 
-	h.nc.Publish(msg.Reply, respPayload)
-}
-
-func (h *BillingNATSHandler) replyError(replyTo, errMsg string) {
-	resp := map[string]string{"error": errMsg}
-	payload, _ := json.Marshal(resp)
-	h.nc.Publish(replyTo, payload)
+	if err := msg.Respond(payload); err != nil {
+		h.logger.Error("failed to respond to billing request", "error", err)
+		if nackErr := msg.Nak(); nackErr != nil {
+			h.logger.Error("failed to negatively acknowledge billing request", "error", nackErr)
+		}
+		return
+	}
+	if err := msg.Ack(); err != nil {
+		h.logger.Error("failed to acknowledge billing request", "error", err)
+	}
 }
