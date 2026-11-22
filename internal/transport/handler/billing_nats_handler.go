@@ -31,10 +31,12 @@ func (h *BillingNATSHandler) Start() error {
 		return err
 	}
 
-	subject := h.prefix + ".billing.request"
+	subject := h.prefix + ".*.metrics.usage"
+	h.logger.Info("JetStream billing requests", "subject", subject)
+
 	_, err = js.QueueSubscribe(
 		subject,
-		"metrics-billing",
+		"USAGE_METRICS",
 		h.handleBillingRequest,
 		nats.Durable("metrics-billing-request"),
 		nats.ManualAck(),

@@ -190,8 +190,7 @@ CREATE INDEX IF NOT EXISTS idx_lambda_scaling_policies_tenant_id ON lambda_scali
 
 
 
-// ---------------billing tables
-
+ 
 
 
 CREATE TABLE IF NOT EXISTS usage_events (
@@ -213,8 +212,8 @@ CREATE TABLE IF NOT EXISTS usage_events (
   usage        jsonb,                         -- service-specific dimensions
   PRIMARY KEY (event_id, window_start)        -- duplicates are rejected here
 ) PARTITION BY RANGE (window_start);
-CREATE INDEX usage_events_tenant_time ON usage_events (tenant_id, window_start);
-CREATE INDEX usage_events_received ON usage_events (received_at);
+CREATE INDEX IF NOT EXISTS usage_events_tenant_time ON usage_events (tenant_id, window_start);
+CREATE INDEX IF NOT EXISTS  usage_events_received ON usage_events (received_at);
 
 CREATE TABLE IF NOT EXISTS usage_aggregates (
   tenant_id    uuid        NOT NULL,
@@ -349,7 +348,7 @@ CREATE TABLE IF NOT EXISTS  invoice_status_history (
   trace_id   text
 );
 
-CREATE SEQUENCE invoice_number_seq;   -- invoice numbers; gaps are possible and acceptable
+CREATE SEQUENCE IF NOT EXISTS invoice_number_seq;   -- invoice numbers; gaps are possible and acceptable
 
 
 `

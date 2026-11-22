@@ -83,8 +83,8 @@ func Load() (*Config, error) {
 	appProfile := getEnv("APP_PROFILE", "dev")
 	log.Printf("Loading configuration for profile: %s", appProfile)
 
-	natsUser := getEnv("NATS_USER", "")
-	natsPassword := getEnv("NATS_PASSWORD", "")
+	natsUser := getEnv("NATS_USER", "auth-server")
+	natsPassword := getEnv("NATS_PASSWORD", "auth-secret")
 
 	if (appProfile == "dev" || appProfile == "staging") && natsUser == "" {
 		natsUser = "auth-server"
