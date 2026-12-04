@@ -83,6 +83,7 @@ jobs:
               --network aws-prod-network \
               --publish published=8085,target=8085 \
               --env APP_PROFILE=prod \
+              --env NATS_PREFIX=prod.v1 \
               --env DB_HOST=postgres-prod \
               --env DB_PORT=5432 \
               --env DB_USER=postgres-prod-user \

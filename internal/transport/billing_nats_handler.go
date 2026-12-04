@@ -2,7 +2,9 @@ package transport
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -19,27 +21,128 @@ type BillingNATSHandler struct {
 	nc      *nats.Conn
 	svc     application.BillingService
 	profile string
+	prefix  string
 }
 
 // NewBillingNATSHandler creates a new handler.
-func NewBillingNATSHandler(logger *slog.Logger, nc *nats.Conn, svc application.BillingService, profile string) *BillingNATSHandler {
+func NewBillingNATSHandler(logger *slog.Logger, nc *nats.Conn, svc application.BillingService, profile, prefix string) *BillingNATSHandler {
 	return &BillingNATSHandler{
 		logger:  logger,
 		nc:      nc,
 		svc:     svc,
 		profile: profile,
+		prefix:  prefix,
 	}
 }
 
 // Start subscribes to the billing subject.
 func (h *BillingNATSHandler) Start() error {
-	subject := messaging.BuildSubject(h.profile, "metrics", "v1", "billing", "usage.get")
-	_, err := h.nc.Subscribe(subject, h.handleBillingRequest)
-	if err != nil {
+	usageSubject := messaging.BuildSubject(h.profile, "metrics", "v1", "billing", "usage.get")
+	if _, err := h.nc.Subscribe(usageSubject, h.handleBillingRequest); err != nil {
 		return err
 	}
-	h.logger.Info("subscribed to NATS billing requests", "subject", subject)
+
+	invoiceSubscriptions := map[string]nats.MsgHandler{
+		h.prefix + ".auth.billing.all_invoices": h.handleListInvoices,
+		h.prefix + ".auth.billing.invoice":      h.handleGetInvoice,
+	}
+	for subject, handler := range invoiceSubscriptions {
+		if _, err := h.nc.QueueSubscribe(subject, "metrics-service", handler); err != nil {
+			return err
+		}
+		h.logger.Info("subscribed to NATS billing requests", "subject", subject)
+	}
+	h.logger.Info("subscribed to NATS billing requests", "subject", usageSubject)
 	return nil
+}
+
+type invoiceListRequest struct {
+	UserID string `json:"user_id"`
+}
+
+type invoiceRequest struct {
+	UserID    string `json:"user_id"`
+	InvoiceID string `json:"invoice_id"`
+}
+
+func (h *BillingNATSHandler) handleListInvoices(msg *nats.Msg) {
+
+	if msg.Reply == "" {
+		h.logger.Warn("invoice list request received without reply subject")
+		return
+	}
+
+	var req invoiceListRequest
+	if err := json.Unmarshal(msg.Data, &req); err != nil {
+		h.logger.Warn("failed to decode invoice list request", "error", err)
+		h.respondInvoiceJSON(msg, nil)
+		return
+	}
+	req.UserID = strings.TrimSpace(req.UserID)
+	if req.UserID == "" {
+		h.logger.Warn("invoice list request is missing user_id")
+		h.respondInvoiceJSON(msg, nil)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	invoices, err := h.svc.ListInvoices(ctx, req.UserID)
+	if err != nil {
+		h.logger.Error("failed to load invoices", "user_id", req.UserID, "error", err)
+		h.respondInvoiceJSON(msg, nil)
+		return
+	}
+	h.respondInvoiceJSON(msg, invoices)
+}
+
+func (h *BillingNATSHandler) handleGetInvoice(msg *nats.Msg) {
+	if msg.Reply == "" {
+		h.logger.Warn("invoice request received without reply subject")
+		return
+	}
+
+	var req invoiceRequest
+	if err := json.Unmarshal(msg.Data, &req); err != nil {
+		h.logger.Warn("failed to decode invoice request", "error", err)
+		h.respondInvoiceJSON(msg, nil)
+		return
+	}
+	req.UserID = strings.TrimSpace(req.UserID)
+	req.InvoiceID = strings.TrimSpace(req.InvoiceID)
+	if req.UserID == "" || req.InvoiceID == "" {
+		h.logger.Warn("invoice request is missing user_id or invoice_id")
+		h.respondInvoiceJSON(msg, nil)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	invoice, err := h.svc.GetInvoice(ctx, req.UserID, req.InvoiceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		h.logger.Warn("invoice not found for user", "user_id", req.UserID, "invoice_id", req.InvoiceID)
+		h.respondInvoiceJSON(msg, nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("failed to load invoice", "user_id", req.UserID, "invoice_id", req.InvoiceID, "error", err)
+		h.respondInvoiceJSON(msg, nil)
+		return
+	}
+	h.respondInvoiceJSON(msg, invoice)
+}
+
+func (h *BillingNATSHandler) respondInvoiceJSON(msg *nats.Msg, response any) {
+	payload, err := json.Marshal(response)
+	if err != nil {
+		h.logger.Error("failed to encode invoice response", "error", err)
+		return
+	}
+	if err := msg.Respond(payload); err != nil {
+		h.logger.Error("failed to reply to invoice request", "error", err)
+	}
 }
 
 // handleBillingRequest routes the request based on the resource prefix string
@@ -105,6 +208,16 @@ func (h *BillingNATSHandler) handleBillingRequest(msg *nats.Msg) {
 
 func (h *BillingNATSHandler) replyError(replyTo, errMsg string) {
 	resp := map[string]string{"error": errMsg}
-	payload, _ := json.Marshal(resp)
-	h.nc.Publish(replyTo, payload)
+	h.replyJSON(replyTo, resp)
+}
+
+func (h *BillingNATSHandler) replyJSON(replyTo string, response any) {
+	payload, err := json.Marshal(response)
+	if err != nil {
+		h.logger.Error("failed to encode NATS response", "error", err)
+		return
+	}
+	if err := h.nc.Publish(replyTo, payload); err != nil {
+		h.logger.Error("failed to publish NATS response", "error", err)
+	}
 }

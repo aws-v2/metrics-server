@@ -11,6 +11,24 @@ Skeleton HTTP server for the metrics ingestion gateway.
 - **Events** (past tense): `dev.metrics.v1.metric.ingested`
 - **Commands** (imperative): `dev.metrics.v1.metric.ingest`
 
+### Invoice Request/Reply
+The billing handler listens for these request subjects, prefixed with `NATS_PREFIX`
+(`dev.v1` by default):
+
+| Subject | Request JSON | Reply |
+|---|---|---|
+| `<NATS_PREFIX>.auth.billing.all_invoices` | `{"user_id":"..."}` | An array of invoice records |
+| `<NATS_PREFIX>.auth.billing.invoice` | `{"user_id":"...","invoice_id":"..."}` | One invoice record |
+
+Invoice replies use `id`, `number`, `date` (`YYYY-MM-DD`), `amountMinor`,
+`amount` (formatted with two decimal places, e.g. `USD 12.50`), `currency`,
+`status`, `pdfUrl`, and `hostedUrl`. The `invoices` table is created during
+startup migration; this service does not create invoices, so another billing
+workflow must insert them. Queries always scope invoice records by `user_id`.
+Successful list requests with no matches return `[]`. Invalid requests and
+lookup failures are logged and reply with JSON `null`, which the auth service's
+current null checks translate into a billing error.
+
 ### ARN Format
 ```
 arn:serw:<service>:<region>:<account-id>:<resource-type>/<resource-id>
@@ -42,6 +60,7 @@ The server starts on **port 8085** by default.
 | `DB_NAME` | `metrics_db` | Database name |
 | `DB_SSLMODE` | `disable` | SSL mode |
 | `NATS_URL` | `nats://auth-server:auth-secret@localhost:4222` | NATS server URL |
+| `NATS_PREFIX` | `dev.v1` | Prefix used for NATS subjects (set to `staging.v1` or `prod.v1` in those environments) |
 | `HTTP_PORT` | `8085` | HTTP server port |
 
 ## Endpoints

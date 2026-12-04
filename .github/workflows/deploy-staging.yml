@@ -84,6 +84,7 @@ jobs:
               --network aws-staging-network \
               -p 8085:8085 \
               -e APP_PROFILE=staging \
+              -e NATS_PREFIX=staging.v1 \
               -e DB_HOST=postgres-staging \
               -e DB_PORT=5432 \
               -e DB_USER=postgres-staging-user \

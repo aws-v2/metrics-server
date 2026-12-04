@@ -107,7 +107,7 @@ func main() {
 
 	// ── 5. Initialize Billing ────────────────────────────────────────────────
 	billingService := application.NewBillingService(logger, repo)
-	billingNATSHandler := transport.NewBillingNATSHandler(logger, natsClient.Conn, billingService, cfg.AppProfile)
+	billingNATSHandler := transport.NewBillingNATSHandler(logger, natsClient.Conn, billingService, cfg.AppProfile, cfg.NATS.Prefix)
 	if err := billingNATSHandler.Start(); err != nil {
 		logger.Error("failed to start billing NATS handler", "error", err)
 	}
