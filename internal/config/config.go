@@ -15,22 +15,16 @@ import (
 type Config struct {
 	DB         DBConfig
 	NATS       NATSConfig
-	Server     ServerConfig
-	Eureka     EurekaConfig
 	AppProfile string
 }
 
 type DBConfig struct {
-	Host            string
-	Port            int
-	User            string
-	Password        string
-	Database        string
-	SSLMode         string
-	MaxOpenConns    int
-	MaxIdleConns    int
-	ConnMaxLifetime time.Duration
-	ConnMaxIdleTime time.Duration
+	Host     string
+	Port     int
+	User     string
+	Password string
+	Database string
+	SSLMode  string
 }
 
 type NATSConfig struct {
@@ -59,24 +53,6 @@ func (n NATSConfig) HostPort() (string, int) {
 	return host, port
 }
 
-type ServerConfig struct {
-	Port                string
-	ServiceName         string
-	HTTPPort            int
-	InstanceTokenSecret string
-}
-
-type EurekaConfig struct {
-	ServerURL         string
-	AppName           string
-	HostName          string
-	IPAddr            string
-	Port              int
-	VipAddress        string
-	InstanceID        string
-	HeartbeatInterval time.Duration
-}
-
 func Load() (*Config, error) {
 	_ = godotenv.Load()
 
@@ -85,27 +61,20 @@ func Load() (*Config, error) {
 
 	natsUser := getEnv("NATS_USER", "")
 	natsPassword := getEnv("NATS_PASSWORD", "")
-
 	if (appProfile == "dev" || appProfile == "staging") && natsUser == "" {
 		natsUser = "auth-server"
 		natsPassword = "auth-secret"
 	}
 
-	httpPort := getEnvInt("HTTP_PORT", 8085)
-
-	cfg := &Config{
+	return &Config{
 		AppProfile: appProfile,
 		DB: DBConfig{
-			Host:            getEnv("DB_HOST", "localhost"),
-			Port:            getEnvInt("DB_PORT", 5432),
-			User:            getEnv("DB_USER", "root"),
-			Password:        getEnv("DB_PASSWORD", "root"),
-			Database:        getEnv("DB_NAME", "metrics_db"),
-			SSLMode:         getEnv("DB_SSLMODE", "disable"),
-			MaxOpenConns:    getEnvInt("DB_MAX_OPEN_CONNS", 25),
-			MaxIdleConns:    getEnvInt("DB_MAX_IDLE_CONNS", 10),
-			ConnMaxLifetime: getEnvDuration("DB_CONN_MAX_LIFETIME", 5*time.Minute),
-			ConnMaxIdleTime: getEnvDuration("DB_CONN_MAX_IDLE_TIME", 10*time.Minute),
+			Host:     getEnv("DB_HOST", "localhost"),
+			Port:     getEnvInt("DB_PORT", 5432),
+			User:     getEnv("DB_USER", "root"),
+			Password: getEnv("DB_PASSWORD", "root"),
+			Database: getEnv("DB_NAME", "metrics_db"),
+			SSLMode:  getEnv("DB_SSLMODE", "disable"),
 		},
 		NATS: NATSConfig{
 			URL:      getEnv("NATS_URL", "nats://localhost:6422"),
@@ -113,25 +82,7 @@ func Load() (*Config, error) {
 			Password: natsPassword,
 			Prefix:   getEnv("NATS_PREFIX", "dev.v1"),
 		},
-		Server: ServerConfig{
-			Port:                getEnv("PORT", "8085"),
-			ServiceName:         getEnv("SERVICE_NAME", "metrics-gateway"),
-			HTTPPort:            httpPort,
-			InstanceTokenSecret: getEnv("INSTANCE_TOKEN_SECRET", "6A576E5A7234753778214125442A472D4B6150645367566B5970337336763979"),
-		},
-		Eureka: EurekaConfig{
-			ServerURL:         getEnv("EUREKA_SERVER_URL", "http://localhost:8761/eureka"),
-			AppName:           getEnv("EUREKA_APP_NAME", "METRICS-SERVICE"),
-			HostName:          getEnv("EUREKA_HOSTNAME", "localhost"),
-			IPAddr:            getEnv("EUREKA_IP_ADDR", "127.0.0.1"),
-			Port:              httpPort, // reuse the same resolved value
-			VipAddress:        getEnv("EUREKA_VIP_ADDRESS", "metrics-service"),
-			InstanceID:        getEnv("EUREKA_INSTANCE_ID", fmt.Sprintf("metrics-service:%d", httpPort)),
-			HeartbeatInterval: getEnvDuration("EUREKA_HEARTBEAT_INTERVAL", 30*time.Second),
-		},
-	}
-
-	return cfg, nil
+	}, nil
 }
 
 func (db DBConfig) ConnectionString() string {
@@ -159,26 +110,19 @@ func getEnvInt(key string, defaultVal int) int {
 	return defaultVal
 }
 
-func getEnvDuration(key string, defaultVal time.Duration) time.Duration {
-	if val := os.Getenv(key); val != "" {
-		if d, err := time.ParseDuration(val); err == nil {
-			return d
-		}
-	}
-	return defaultVal
-}
-
 func CheckReachability(host string, port int, serviceName, profile string) error {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	maxAttempts := 5
-	delay := 2 * time.Second
+	const (
+		maxAttempts = 5
+		delay       = 2 * time.Second
+	)
 
 	var err error
 	for i := 1; i <= maxAttempts; i++ {
 		log.Printf("[%s][%s] Checking reachability of %s (attempt %d/%d)...", profile, serviceName, addr, i, maxAttempts)
 		conn, dialErr := net.DialTimeout("tcp", addr, 2*time.Second)
 		if dialErr == nil {
-			conn.Close()
+			_ = conn.Close()
 			log.Printf("[%s][%s] Reachability check successful for %s", profile, serviceName, addr)
 			return nil
 		}
@@ -188,5 +132,5 @@ func CheckReachability(host string, port int, serviceName, profile string) error
 		}
 	}
 
-	return fmt.Errorf("FATAL: [%s] %s at %s is not reachable after %d attempts: %w", profile, serviceName, addr, maxAttempts, err)
+	return fmt.Errorf("[%s] %s at %s is not reachable after %d attempts: %w", profile, serviceName, addr, maxAttempts, err)
 }

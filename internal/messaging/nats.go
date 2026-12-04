@@ -3,35 +3,12 @@ package messaging
 import (
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
 )
 
-// ─── Subject naming norms ────────────────────────────────────────────────────
-// Pattern: <env>.<service>.<version>.<domain>.<action_type>
-//
-//   Events  (past tense) : dev.metrics.v1.metric.ingested
-//   Commands (imperative) : dev.metrics.v1.metric.ingest
-//
-// ─── ARN norms ───────────────────────────────────────────────────────────────
-// arn:serw:<service>:<region>:<account-id>:<resource-type>/<resource-id>
-// Example: arn:serw:metrics:eu-north-1:user-123:metric/cpu-usage-001
-
-const (
-	ServiceName = "metrics"
-	Version     = "v1"
-)
-
-// BuildSubject constructs a NATS subject following the naming convention:
-//
-//	<env>.<service>.<version>.<domain>.<action>
-func BuildSubject(env, service, version, domain, action string) string {
-	return strings.Join([]string{env, service, version, domain, action}, ".")
-}
-
-// Client wraps a NATS connection for the metrics-gateway service.
+// Client wraps the billing service's NATS connection.
 type Client struct {
 	Conn *nats.Conn
 }
@@ -39,7 +16,7 @@ type Client struct {
 // NewClient connects to NATS with optional user/password credentials.
 func NewClient(url, user, password string) (*Client, error) {
 	opts := []nats.Option{
-		nats.Name("metrics-gateway"),
+		nats.Name("invoice-billing-service"),
 		nats.Timeout(5 * time.Second),
 		nats.ReconnectWait(2 * time.Second),
 		nats.MaxReconnects(60),

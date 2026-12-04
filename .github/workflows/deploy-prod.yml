@@ -15,15 +15,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version-file: go.mod
           cache: true
-      - name: Install libvirt dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libvirt-dev \
-            libvirt-daemon \
-            pkg-config
       - name: Download dependencies
         run: go mod download
       - name: Build
@@ -52,7 +45,7 @@ jobs:
       with:
         context: .
         push: true
-        tags: qarani/s3-server:prod
+        tags: qarani/metrics-server:prod
 
   prod-deploy:
     needs: prod-build
@@ -81,7 +74,6 @@ jobs:
             docker service create \
               --name metrics-server-prod \
               --network aws-prod-network \
-              --publish published=8085,target=8085 \
               --env APP_PROFILE=prod \
               --env NATS_PREFIX=prod.v1 \
               --env DB_HOST=postgres-prod \
@@ -93,13 +85,4 @@ jobs:
               --env NATS_URL=nats://nats-prod:4222 \
               --env NATS_USER=nats-prod-user \
               --env NATS_PASSWORD=nats-prod-password \
-              --env INSTANCE_TOKEN_SECRET=prod-secret-must-be-set-via-github-secrets \
-              --env HTTP_PORT=8085 \
-              --env EUREKA_SERVER_URL=http://discovery-server-prod:8761/eureka \
-              --env EUREKA_APP_NAME=METRICS-SERVICE \
-              --env EUREKA_HOSTNAME=metrics-server-prod \
-              --env EUREKA_IP_ADDR=metrics-server-prod \
-              --env EUREKA_VIP_ADDRESS=metrics-service \
-              --env EUREKA_INSTANCE_ID=metrics-service:8085 \
-              --env EUREKA_HEARTBEAT_INTERVAL=30s \
               qarani/metrics-server:prod

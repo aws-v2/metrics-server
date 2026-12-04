@@ -1,93 +1,51 @@
-# metrics-gateway
+# Invoice Billing Service
 
-Skeleton HTTP server for the metrics ingestion gateway.
+This service listens for invoice queries over NATS and reads invoice records
+from PostgreSQL. It does not expose an HTTP API, ingest metrics, or run scaling
+workers.
 
-## Norms
+## NATS request/reply
 
-### NATS Subject Pattern
-```
-<env>.<service>.<version>.<domain>.<action_type>
-```
-- **Events** (past tense): `dev.metrics.v1.metric.ingested`
-- **Commands** (imperative): `dev.metrics.v1.metric.ingest`
+Subjects use the configured `NATS_PREFIX`:
 
-### Invoice Request/Reply
-The billing handler listens for these request subjects, prefixed with `NATS_PREFIX`
-(`dev.v1` by default):
-
-| Subject | Request JSON | Reply |
+| Subject | Request JSON | Success response |
 |---|---|---|
-| `<NATS_PREFIX>.auth.billing.all_invoices` | `{"user_id":"..."}` | An array of invoice records |
-| `<NATS_PREFIX>.auth.billing.invoice` | `{"user_id":"...","invoice_id":"..."}` | One invoice record |
+| `<NATS_PREFIX>.auth.billing.all_invoices` | `{"user_id":"<user UUID>"}` | Array of invoices (`[]` when none exist) |
+| `<NATS_PREFIX>.auth.billing.invoice` | `{"user_id":"<user UUID>","invoice_id":"<invoice ID>"}` | One invoice |
 
-Invoice replies use `id`, `number`, `date` (`YYYY-MM-DD`), `amountMinor`,
-`amount` (formatted with two decimal places, e.g. `USD 12.50`), `currency`,
-`status`, `pdfUrl`, and `hostedUrl`. The `invoices` table is created during
-startup migration; this service does not create invoices, so another billing
-workflow must insert them. Queries always scope invoice records by `user_id`.
-Successful list requests with no matches return `[]`. Invalid requests and
-lookup failures are logged and reply with JSON `null`, which the auth service's
-current null checks translate into a billing error.
+Replies are sent to the request message's reply subject. Invoice responses
+contain `id`, `number`, `date` (`YYYY-MM-DD`), `amountMinor`, `amount`,
+`currency`, `status`, `pdfUrl`, and `hostedUrl`. Querying always scopes records
+by `user_id`. Invalid requests and lookup failures are logged and reply with
+JSON `null`, which the auth service's current null checks treat as a billing
+error.
 
-### ARN Format
-```
-arn:serw:<service>:<region>:<account-id>:<resource-type>/<resource-id>
-```
-Example: `arn:serw:metrics:eu-north-1:user-123:metric/cpu-001`
+The service creates the `invoices` table on startup. It does not create invoice
+records; the billing workflow that owns invoice creation must populate them.
 
-## Build
+## Configuration
 
-```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o metrics-gateway ./cmd/api
-```
+| Variable | Default | Description |
+|---|---|---|
+| `APP_PROFILE` | `dev` | Runtime profile |
+| `NATS_URL` | `nats://localhost:6422` | NATS server URL |
+| `NATS_USER` | empty | NATS username |
+| `NATS_PASSWORD` | empty | NATS password |
+| `NATS_PREFIX` | `dev.v1` | Prefix for invoice request subjects |
+| `DB_HOST` | `localhost` | PostgreSQL host |
+| `DB_PORT` | `5432` | PostgreSQL port |
+| `DB_USER` | `root` | PostgreSQL user |
+| `DB_PASSWORD` | `root` | PostgreSQL password |
+| `DB_NAME` | `metrics_db` | PostgreSQL database |
+| `DB_SSLMODE` | `disable` | PostgreSQL SSL mode |
+
+Deployments set `NATS_PREFIX` to `staging.v1` or `prod.v1` for those
+environments.
 
 ## Run
 
 ```bash
-go run cmd/api/main.go
+go run ./cmd/api
 ```
 
-The server starts on **port 8085** by default.
-
-## Environment Variables
-
-| Variable | Default | Description |
-|---|---|---|
-| `DB_HOST` | `localhost` | PostgreSQL host |
-| `DB_PORT` | `5432` | PostgreSQL port |
-| `DB_USER` | `root` | Database user |
-| `DB_PASSWORD` | `root` | Database password |
-| `DB_NAME` | `metrics_db` | Database name |
-| `DB_SSLMODE` | `disable` | SSL mode |
-| `NATS_URL` | `nats://auth-server:auth-secret@localhost:4222` | NATS server URL |
-| `NATS_PREFIX` | `dev.v1` | Prefix used for NATS subjects (set to `staging.v1` or `prod.v1` in those environments) |
-| `HTTP_PORT` | `8085` | HTTP server port |
-
-## Endpoints
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/health` | Returns `{"status":"ok"}` with 200 OK |
-
-## Project Structure
-
-```
-metrics-gateway/
-  cmd/api/main.go                        # Entry point
-  go.mod
-  internal/
-    config/config.go                     # Environment-based configuration
-    database/
-      postgres.go                        # PostgreSQL connection & migration
-      postgres/schema.go                 # SQL schema definitions
-    messaging/nats.go                    # NATS client & subject builder
-    server/server.go                     # HTTP server setup
-    transport/
-      routes.go                          # All route registration
-      health_handler.go                  # /health endpoint handler
-  application/
-    interfaces.go                        # All service & repository interfaces
-    health_service.go                    # Health service implementation
-  repository/
-    repository.go                        # PostgreSQL repository implementation
-```
+The process runs until it receives an interrupt or termination signal.
