@@ -38,6 +38,8 @@ func TestFormatInvoiceAmount(t *testing.T) {
 		{name: "positive", amountMinor: 1250, currency: "USD", want: "USD 12.50"},
 		{name: "negative", amountMinor: -5, currency: "eur", want: "EUR -0.05"},
 		{name: "minimum int64", amountMinor: -9223372036854775808, currency: "USD", want: "USD -92233720368547758.08"},
+		{name: "zero decimal currency", amountMinor: 1250, currency: "JPY", want: "JPY 1250"},
+		{name: "three decimal currency", amountMinor: 1235, currency: "KWD", want: "KWD 1.235"},
 	}
 
 	for _, tt := range tests {

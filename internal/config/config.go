@@ -13,9 +13,12 @@ import (
 )
 
 type Config struct {
-	DB         DBConfig
-	NATS       NATSConfig
-	AppProfile string
+	DB               DBConfig
+	NATS             NATSConfig
+	AppProfile       string
+	HTTPAddr         string
+	UsageIngestToken string
+	BillingHTTPToken string
 }
 
 type DBConfig struct {
@@ -67,7 +70,10 @@ func Load() (*Config, error) {
 	}
 
 	return &Config{
-		AppProfile: appProfile,
+		AppProfile:       appProfile,
+		HTTPAddr:         getEnv("HTTP_ADDR", ":8040"),
+		UsageIngestToken: getEnv("USAGE_INGEST_TOKEN", ""),
+		BillingHTTPToken: getEnv("BILLING_HTTP_TOKEN", getEnv("USAGE_INGEST_TOKEN", "")),
 		DB: DBConfig{
 			Host:     getEnv("DB_HOST", "localhost"),
 			Port:     getEnvInt("DB_PORT", 5432),

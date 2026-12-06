@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"metrics-gateway/internal/billing"
 )
 
 // billingService implements invoice queries.
@@ -37,7 +39,6 @@ func (s *billingService) GetInvoice(ctx context.Context, userID, invoiceID strin
 }
 
 func formatInvoiceAmount(amountMinor int64, currency string) string {
-	const scale = uint64(100)
 	negative := amountMinor < 0
 	var magnitude uint64
 	if negative {
@@ -50,6 +51,15 @@ func formatInvoiceAmount(amountMinor int64, currency string) string {
 	if negative {
 		sign = "-"
 	}
-	return fmt.Sprintf("%s %s%d.%02d",
-		strings.ToUpper(currency), sign, magnitude/scale, magnitude%scale)
+	currency = strings.ToUpper(currency)
+	exponent := billing.MinorUnitExponent(currency)
+	scale := uint64(1)
+	for range exponent {
+		scale *= 10
+	}
+	amount := fmt.Sprintf("%s %s%d", currency, sign, magnitude/scale)
+	if exponent > 0 {
+		amount += fmt.Sprintf(".%0*d", exponent, magnitude%scale)
+	}
+	return amount
 }

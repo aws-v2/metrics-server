@@ -44,8 +44,12 @@ func (h *BillingNATSHandler) Start() error {
 		}
 		h.logger.Info("subscribed to NATS billing requests", "subject", subject)
 	}
-	if err := h.nc.FlushTimeout(5 * time.Second); err != nil {
-		return err
+	if h.nc.IsConnected() {
+		if err := h.nc.FlushTimeout(5 * time.Second); err != nil {
+			return err
+		}
+	} else {
+		h.logger.Warn("NATS is disconnected; billing subscriptions will activate after reconnect")
 	}
 	return nil
 }
@@ -89,6 +93,8 @@ func (h *BillingNATSHandler) handleListInvoices(msg *nats.Msg) {
 		return
 	}
 	h.respondInvoiceJSON(msg, invoices)
+	h.logger.Warn("Replied to billing.all_invoices")
+
 }
 
 func (h *BillingNATSHandler) handleGetInvoice(msg *nats.Msg) {

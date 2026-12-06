@@ -8,7 +8,7 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// Client wraps the billing service's NATS connection.
+// Client wraps the service's NATS connection.
 type Client struct {
 	Conn *nats.Conn
 }
@@ -16,10 +16,11 @@ type Client struct {
 // NewClient connects to NATS with optional user/password credentials.
 func NewClient(url, user, password string) (*Client, error) {
 	opts := []nats.Option{
-		nats.Name("invoice-billing-service"),
+		nats.Name("metrics-ingestion-service"),
 		nats.Timeout(5 * time.Second),
 		nats.ReconnectWait(2 * time.Second),
-		nats.MaxReconnects(60),
+		nats.MaxReconnects(-1),
+		nats.RetryOnFailedConnect(true),
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
 			log.Printf("[NATS] disconnected: %v", err)
 		}),
@@ -37,7 +38,11 @@ func NewClient(url, user, password string) (*Client, error) {
 		return nil, fmt.Errorf("failed to connect to NATS at %s: %w", url, err)
 	}
 
-	log.Printf("[NATS] connected to %s", nc.ConnectedUrl())
+	if nc.IsConnected() {
+		log.Printf("[NATS] connected to %s", nc.ConnectedUrl())
+	} else {
+		log.Printf("[NATS] unavailable at startup; retrying in background")
+	}
 	return &Client{Conn: nc}, nil
 }
 
